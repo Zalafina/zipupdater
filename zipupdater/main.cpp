@@ -135,7 +135,7 @@ int main(int argc, char* argv[]) {
 
     // Check for the correct number of arguments
     if ((argc < 4) || (argc > 6)) {
-        MessageBox(nullptr, L"Usage: zipupdater.exe <zip_path> <copyfrom_path> <copyto_path> [executable_path] [--chinese]", L"ZipUpdater", MB_ICONWARNING);
+        MessageBox(nullptr, L"Usage: zipupdater.exe <zip_path> <copyfrom_path> <copyto_path> [executable_path] [--chinese|--japanese]", L"ZipUpdater", MB_ICONWARNING);
         return 1;
     }
 
@@ -151,23 +151,29 @@ int main(int argc, char* argv[]) {
     std::string copyFromPath = argv[2];
     std::string copyToPath = argv[3];
     std::string executablePath;
-    bool useChinese = (argc == 5 && std::string(argv[4]) == "--chinese");
+    bool useChinese = false;
+    bool useJapanese = false;
 
     if (argc == 5) {
         if (std::string(argv[4]) == "--chinese") {
             useChinese = true;
-        } else {
+        }
+        else if (std::string(argv[4]) == "--japanese") {
+            useJapanese = true;
+        }
+        else {
             executablePath = argv[4];
         }
     } else if (argc == 6) {
         executablePath = argv[4];
         useChinese = (std::string(argv[5]) == "--chinese");
+        useJapanese = (std::string(argv[5]) == "--japanese");
     }
 
     // Check if the ZIP file exists
     if (!fs::exists(zipFilePath_ori)) {
         MessageBox(nullptr,
-                   useChinese ? L"ZIP 文件不存在！" : L"The ZIP file does not exist!",
+                   useChinese ? L"ZIP 文件不存在！" : useJapanese ? L"ZIPファイルが存在しません！" : L"The ZIP file does not exist!",
                    L"ZipUpdater",
                    MB_ICONWARNING);
         return 1;
@@ -183,7 +189,7 @@ int main(int argc, char* argv[]) {
     } catch (const std::exception& e) {
         (void)(e);
         MessageBox(nullptr,
-                   useChinese ? L"创建临时目录时发生错误！" : L"An error occurred while creating the temporary directory!",
+                   useChinese ? L"创建临时目录时发生错误！" : useJapanese ? L"一時ディレクトリの作成中にエラーが発生しました！" : L"An error occurred while creating the temporary directory!",
                    L"ZipUpdater",
                    MB_ICONERROR);
         return 1;
@@ -199,7 +205,7 @@ int main(int argc, char* argv[]) {
             fs::remove_all(tempDir); // Remove all contents in zipupdater_tempdir
         }
         MessageBox(nullptr,
-                   useChinese ? L"解压 ZIP 文件时发生错误！" : L"An error occurred while extracting the ZIP file!",
+                   useChinese ? L"解压 ZIP 文件时发生错误！" : useJapanese ? L"ZIPファイルの解凍中にエラーが発生しました！" : L"An error occurred while extracting the ZIP file!",
                    L"ZipUpdater",
                    MB_ICONERROR);
         return 1;
@@ -211,7 +217,7 @@ int main(int argc, char* argv[]) {
             fs::remove_all(tempDir); // Remove all contents in zipupdater_tempdir
         }
         MessageBox(nullptr,
-                   useChinese ? L"复制文件到目标路径失败！" : L"Failed to copy files to the target path.",
+                   useChinese ? L"复制文件到目标路径失败！" : useJapanese ? L"ファイルのコピー先パスへのコピーに失敗しました！" : L"Failed to copy files to the target path.",
                    L"ZipUpdater",
                    MB_ICONERROR);
         return 1;
@@ -225,7 +231,7 @@ int main(int argc, char* argv[]) {
     } catch (const std::exception& e) {
         (void)(e);
         MessageBox(nullptr,
-                   useChinese ? L"删除临时目录时发生错误！" : L"An error occurred while deleting the temporary directory!",
+                   useChinese ? L"删除临时目录时发生错误！" : useJapanese ? L"一時ディレクトリの削除中にエラーが発生しました！" : L"An error occurred while deleting the temporary directory!",
                    L"ZipUpdater",
                    MB_ICONERROR);
     }
@@ -234,7 +240,7 @@ int main(int argc, char* argv[]) {
     if (!executablePath.empty()) {
         if (!fs::exists(executablePath)) {
             MessageBox(nullptr,
-                       useChinese ? L"指定的可执行文件不存在！" : L"The executable file does not exist!",
+                       useChinese ? L"指定的可执行文件不存在！" : useJapanese ? L"指定された実行可能ファイルが存在しません！" : L"The executable file does not exist!",
                        L"ZipUpdater",
                        MB_ICONWARNING);
             return 1;
@@ -245,7 +251,7 @@ int main(int argc, char* argv[]) {
         PROCESS_INFORMATION pi;
         if (!CreateProcess(nullptr, const_cast<LPWSTR>(executablePathW.c_str()), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
             MessageBox(nullptr,
-                       useChinese ? L"运行可执行文件时发生错误！" : L"An error occurred while running the executable!",
+                       useChinese ? L"运行可执行文件时发生错误！" : useJapanese ? L"実行可能ファイルの実行中にエラーが発生しました！" : L"An error occurred while running the executable!",
                        L"ZipUpdater",
                        MB_ICONERROR);
         }
@@ -258,7 +264,7 @@ int main(int argc, char* argv[]) {
 
     // Show success message
     MessageBox(nullptr,
-               useChinese ? L"ZIP 文件解压并复制成功！" : L"The ZIP file has been extracted and copied successfully!",
+               useChinese ? L"ZIP 文件解压并复制成功！" : useJapanese ? L"ZIPファイルが正常に解凍およびコピーされました！" : L"The ZIP file has been extracted and copied successfully!",
                L"ZipUpdater",
                MB_ICONINFORMATION);
 
