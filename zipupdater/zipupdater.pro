@@ -20,6 +20,7 @@ QMAKE_LFLAGS_DEBUG *= /NODEFAULTLIB:msvcrt.lib
 
 # LIBS += -L$$PWD/win_lib
 LIBS += User32.lib
+# LIBS += Psapi.Lib
 
 LIBS += -L$$PWD/zlib-ng/lib
 # LIBS += zlibstatic-ng.lib

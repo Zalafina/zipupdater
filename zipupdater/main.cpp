@@ -3,6 +3,9 @@
 #include <string>
 #include <stdio.h>
 #include <windows.h>
+#include <tlhelp32.h>
+#include <psapi.h>
+#include <thread>
 #include <zlib-ng.h>
 #include "mz.h"
 #include "mz_os.h"
@@ -129,6 +132,173 @@ bool copyDirectory(const fs::path& source, const fs::path& destination) {
     return true;
 }
 
+// Normalize path to lowercase and convert forward slashes to backslashes
+std::wstring normalizePath(const std::wstring& path) {
+    std::wstring normalized = path;
+
+    // Convert to lowercase for case-insensitive comparison
+    std::transform(normalized.begin(), normalized.end(), normalized.begin(), ::towlower);
+
+    // Convert forward slashes to backslashes
+    std::replace(normalized.begin(), normalized.end(), L'/', L'\\');
+
+    // Remove trailing backslash if present
+    if (!normalized.empty() && normalized.back() == L'\\') {
+        normalized.pop_back();
+    }
+
+    return normalized;
+}
+
+// Convert relative path to absolute path if needed
+std::wstring getAbsolutePath(const std::wstring& path) {
+    if (path.empty()) return path;
+
+    // Check if already absolute path (starts with drive letter or UNC path)
+    if ((path.length() >= 3 && path[1] == L':' && path[2] == L'\\') ||
+        (path.length() >= 2 && path[0] == L'\\' && path[1] == L'\\')) {
+        return path;
+    }
+
+    // Convert relative path to absolute
+    wchar_t absolutePath[MAX_PATH] = {0};
+    if (GetFullPathNameW(path.c_str(), MAX_PATH, absolutePath, nullptr) > 0) {
+        return std::wstring(absolutePath);
+    }
+
+    return path; // Return original if conversion fails
+}
+
+// Check if a process with the specified exe path is running
+bool isProcessRunningByPath(const std::wstring& exePath) {
+    if (exePath.empty()) return false;
+
+    // Get absolute path and normalize it
+    std::wstring absoluteExePath = getAbsolutePath(exePath);
+    std::wstring normalizedExePath = normalizePath(absoluteExePath);
+
+#ifdef DEBUG_LOG_ON
+    std::wcout << L"Checking for process: " << normalizedExePath << std::endl;
+#endif
+
+    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (hSnapshot == INVALID_HANDLE_VALUE) return false;
+
+    PROCESSENTRY32W pe;
+    pe.dwSize = sizeof(pe);
+    BOOL hasProcess = Process32FirstW(hSnapshot, &pe);
+
+    while (hasProcess) {
+        // Try different access levels for different types of processes
+        DWORD accessLevels[] = {
+            PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_QUERY_INFORMATION
+        };
+
+        bool foundMatch = false;
+        for (DWORD access : accessLevels) {
+            HANDLE hProcess = OpenProcess(access, FALSE, pe.th32ProcessID);
+            if (hProcess) {
+                wchar_t processPath[MAX_PATH] = {0};
+                DWORD size = MAX_PATH;
+
+                // Try QueryFullProcessImageNameW first
+                if (QueryFullProcessImageNameW(hProcess, 0, processPath, &size)) {
+                    std::wstring normalizedProcessPath = normalizePath(processPath);
+
+#ifdef DEBUG_LOG_ON
+                    std::wcout << L"Found process: " << normalizedProcessPath << std::endl;
+#endif
+
+                    if (normalizedProcessPath == normalizedExePath) {
+                        CloseHandle(hProcess);
+                        CloseHandle(hSnapshot);
+                        return true;
+                    }
+                    foundMatch = true;
+                }
+                // If QueryFullProcessImageNameW fails, try GetModuleFileNameEx as fallback
+                else {
+                    HMODULE hMod;
+                    DWORD cbNeeded;
+                    if (EnumProcessModules(hProcess, &hMod, sizeof(hMod), &cbNeeded)) {
+                        if (GetModuleFileNameExW(hProcess, hMod, processPath, MAX_PATH)) {
+                            std::wstring normalizedProcessPath = normalizePath(processPath);
+
+#ifdef DEBUG_LOG_ON
+                            std::wcout << L"Found process (via GetModuleFileNameEx): " << normalizedProcessPath << std::endl;
+#endif
+
+                            if (normalizedProcessPath == normalizedExePath) {
+                                CloseHandle(hProcess);
+                                CloseHandle(hSnapshot);
+                                return true;
+                            }
+                            foundMatch = true;
+                        }
+                    }
+                }
+
+                CloseHandle(hProcess);
+                if (foundMatch) break; // No need to try other access levels
+            }
+        }
+
+        hasProcess = Process32NextW(hSnapshot, &pe);
+    }
+
+    CloseHandle(hSnapshot);
+    return false;
+}
+
+// Wait for the process with the specified exe absolute path to exit, up to timeoutMs milliseconds
+bool waitForProcessExitByPath(const std::wstring& exePath, int timeoutMs = 10000) {
+    if (exePath.empty()) return true;
+
+#ifdef DEBUG_LOG_ON
+    std::wcout << L"Waiting for process to exit: " << exePath << std::endl;
+#endif
+
+    int waited = 0;
+    const int interval = 200; // ms
+
+    // First check if the process is running
+    if (!isProcessRunningByPath(exePath)) {
+#ifdef DEBUG_LOG_ON
+        std::wcout << L"Process is not running, no need to wait." << std::endl;
+#endif
+        return true;
+    }
+
+#ifdef DEBUG_LOG_ON
+    std::wcout << L"Process is running, waiting for exit..." << std::endl;
+#endif
+
+    while (isProcessRunningByPath(exePath)) {
+        if (waited >= timeoutMs) {
+#ifdef DEBUG_LOG_ON
+            std::wcout << L"Timeout waiting for process to exit." << std::endl;
+#endif
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(interval));
+        waited += interval;
+
+#ifdef DEBUG_LOG_ON
+        if (waited % 1000 == 0) { // Log every second
+            std::wcout << L"Still waiting... " << waited << L"ms elapsed." << std::endl;
+        }
+#endif
+    }
+
+#ifdef DEBUG_LOG_ON
+    std::wcout << L"Process has exited after " << waited << L"ms." << std::endl;
+#endif
+
+    return true;
+}
+
 int main(int argc, char* argv[]) {
     // Set DPI awareness for high-DPI displays
     SetProcessDPIAware();
@@ -168,6 +338,19 @@ int main(int argc, char* argv[]) {
         executablePath = argv[4];
         useChinese = (std::string(argv[5]) == "--chinese");
         useJapanese = (std::string(argv[5]) == "--japanese");
+    }
+
+    std::wstring exePathW = ConvertStringToWString(executablePath);
+
+    // Only wait for process exit if executable path is provided
+    if (!executablePath.empty()) {
+        if (!waitForProcessExitByPath(exePathW, 15000)) { // Wait up to 15 seconds at most
+            MessageBox(nullptr,
+                       useChinese ? L"等待 QKeyMapper.exe 退出超时，无法完成文件复制！" : useJapanese ? L"QKeyMapper.exe の終了待ちタイムアウト、ファイルをコピーできません！" : L"Timeout waiting for QKeyMapper.exe to exit, cannot copy files!",
+                       L"ZipUpdater",
+                       MB_ICONERROR);
+            return 1;
+        }
     }
 
     // Check if the ZIP file exists
