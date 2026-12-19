@@ -1,16 +1,42 @@
-# Qt generate file types
-
+# IDE and editor metadata
 .vscode/
-zipupdater/.vscode/
-zipupdater/*.pro.user
-zipupdater/*.pro.user
-zipupdater/*.pro.user.*
-zipupdater/*.moc
-zipupdater/*.bin
-zipupdater/moc_*.cpp
-zipupdater/qrc_*.cpp
-zipupdater/ui_*.h
-zipupdater/Makefile*
-zipupdater/*-build-*
-zipupdater/build/
-zipupdater/out/
+.qtcreator/
+.vs/
+*.pro.user
+*.pro.user.*
+*.vcxproj*
+*.sln
+
+# Qt / qmake generated files
+.qmake.stash
+*.moc
+*.bin
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+Makefile*
+object_script.*
+
+# Build output directories
+build/
+build-*/
+*-build-*/
+out/
+zipupdater/debug/
+zipupdater/release/
+zipupdater/x64/
+zipupdater/x86/
+
+# MSVC / C++ build artifacts (keep tracked .lib/.Lib third-party libs)
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.res
+*.exe
+*.dll
+*.log
+*.tmp
+*.TMP
